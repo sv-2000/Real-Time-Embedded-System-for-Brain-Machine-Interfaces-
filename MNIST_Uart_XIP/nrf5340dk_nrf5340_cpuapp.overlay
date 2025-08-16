@@ -1,0 +1,15 @@
+&qspi {
+    status = "okay";
+
+    mx25r6435f: mx25r6435f@0 {
+        compatible = "nordic,qspi-nor";
+        reg = <0>;
+        label = "MX25R6435F";
+        size = <67108864>;   /* 64Mb = 8MB */
+        jedec-id = [c2 28 17];
+        sfdp-bfp = [e5 20 fb ff ff ff ff ff];
+        has-dpd;
+        t-enter-dpd = <10000>;
+        t-exit-dpd = <35000>;
+    };
+};

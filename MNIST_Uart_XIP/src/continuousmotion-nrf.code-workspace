@@ -1,0 +1,28 @@
+{
+	"folders": [
+		{
+			"name": "continuousmotion-nrf",
+			"path": ".."
+		},
+		{
+			"name": "edge-impulse-sdk",
+			"path": "C:/Users/ssree/Downloads/mnist-v1/edge-impulse-sdk"
+		},
+		{
+			"name": "model-parameters",
+			"path": "C:/Users/ssree/Downloads/mnist-v1/model-parameters"
+		},
+		{
+			"name": "tflite-model",
+			"path": "C:/Users/ssree/Downloads/mnist-v1/tflite-model"
+		}
+	],
+	"settings": {
+		"files.associations": {
+			"chrono": "cpp",
+			"codecvt": "cpp",
+			"xlocale": "cpp",
+			"functional": "cpp"
+		}
+	}
+}

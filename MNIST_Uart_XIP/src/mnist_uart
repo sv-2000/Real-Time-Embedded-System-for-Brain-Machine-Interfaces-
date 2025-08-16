@@ -1,0 +1,134 @@
+
+#include <version.h>
+#if (KERNEL_VERSION_MAJOR > 3) || \
+    ((KERNEL_VERSION_MAJOR == 3) && (KERNEL_VERSION_MINOR >= 1))
+#include <zephyr/kernel.h>
+#else
+#include <zephyr.h>
+#endif
+
+#include <zephyr/devicetree.h>
+#include <zephyr/device.h>
+#include <zephyr/drivers/uart.h>
+#include <zephyr/drivers/clock_control.h>
+#include <zephyr/drivers/clock_control/nrf_clock_control.h>
+#include <string.h>
+#include <stdio.h>
+
+#include "edge-impulse-sdk/classifier/ei_run_classifier.h"
+#include "edge-impulse-sdk/dsp/numpy.hpp"
+
+#ifdef CONFIG_SOC_NRF5340_CPUAPP
+#include <hal/nrf_clock.h>
+#include <nrfx_clock.h>
+#endif
+
+#define NUM_PIXELS 9216
+
+static float mnist_image[NUM_PIXELS];
+static const struct device *uart_dev;
+
+/**
+ * @brief Blocking read from UART for exactly `len` bytes
+ */
+static void uart_read_bytes(uint8_t *buf, size_t len) {
+    size_t received = 0;
+    while (received < len) {
+        uint8_t byte;
+        int ret = uart_poll_in(uart_dev, &byte);
+        if (ret == 0) {
+            buf[received++] = byte;
+        } else {
+            k_sleep(K_MSEC(1)); // avoid busy-wait
+        }
+    }
+}
+
+/**
+ * @brief Receive `len` floats from UART (little-endian, 4 bytes each)
+ */
+static void uart_receive_float_array(float *arr, size_t len) {
+    uint8_t buf[4];
+    for (size_t i = 0; i < len; i++) {
+        uart_read_bytes(buf, 4);
+        memcpy(&arr[i], buf, sizeof(float));
+    }
+}
+
+/**
+ * @brief Send text over UART (null-terminated string)
+ */
+static void uart_send_text(const char *text) {
+    for (size_t i = 0; i < strlen(text); i++) {
+        uart_poll_out(uart_dev, text[i]);
+    }
+}
+
+/**
+ * @brief Edge Impulse feature provider
+ */
+int raw_feature_get_data(size_t offset, size_t length, float *out_ptr) {
+    memcpy(out_ptr, mnist_image + offset, length * sizeof(float));
+    return 0;
+}
+
+int main() {
+    setvbuf(stdout, NULL, _IONBF, 0);
+
+#ifdef CONFIG_SOC_NRF5340_CPUAPP
+    const struct device *clock_dev = DEVICE_DT_GET_ONE(nordic_nrf_clock);
+    if (device_is_ready(clock_dev)) {
+        clock_control_on(clock_dev, CLOCK_CONTROL_NRF_SUBSYS_HF);
+    }
+#endif
+
+    // Get UART0 device
+    uart_dev = DEVICE_DT_GET(DT_NODELABEL(uart0));
+    if (!device_is_ready(uart_dev)) {
+        printk("UART device not ready!\n");
+        return 1;
+    }
+
+    char out_buf[128];
+
+    while (1) {
+        uart_send_text("Ready for MNIST image (784 floats)...\n");
+
+        // 1️⃣ Receive image from PC
+        uart_receive_float_array(mnist_image, NUM_PIXELS);
+        uart_send_text("Image received. Running classifier...\n");
+
+        // 2️⃣ Classify using Edge Impulse
+        ei_impulse_result_t result = {0};
+        signal_t features_signal;
+        features_signal.total_length = NUM_PIXELS;
+        features_signal.get_data = &raw_feature_get_data;
+
+        EI_IMPULSE_ERROR res = run_classifier(&features_signal, &result, false);
+        snprintf(out_buf, sizeof(out_buf),
+                 "run_classifier returned: %d\n", res);
+        uart_send_text(out_buf);
+
+        if (res != EI_IMPULSE_OK) {
+            uart_send_text("Classifier error!\n");
+            continue;
+        }
+
+        // 3️⃣ Send classification results to PC
+        uart_send_text("Predictions:\n");
+        for (size_t i = 0; i < EI_CLASSIFIER_LABEL_COUNT; i++) {
+            snprintf(out_buf, sizeof(out_buf), "  %s: %.5f\n",
+                     result.classification[i].label,
+                     result.classification[i].value);
+            uart_send_text(out_buf);
+        }
+
+#if EI_CLASSIFIER_HAS_ANOMALY == 1
+        snprintf(out_buf, sizeof(out_buf), "Anomaly score: %.3f\n",
+                 result.anomaly);
+        uart_send_text(out_buf);
+#endif
+
+        uart_send_text("Done.\n");
+    }
+}

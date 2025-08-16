@@ -1,0 +1,15 @@
+&qspi {
+    status = "okay";
+
+    qspi_flash: mx25r64@0 {
+        compatible = "nordic,mx25r64";
+        reg = <0>;
+        label = "MX25R64";
+        jedec-id = [c2 28 17];
+        size = <67108864>; // 8MB
+        has-dpd;
+        t-enter-dpd = <10000>;
+        t-exit-dpd = <35000>;
+        xip-enable;
+    };
+};
